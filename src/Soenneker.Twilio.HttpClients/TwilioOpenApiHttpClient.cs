@@ -14,9 +14,9 @@ public sealed class TwilioOpenApiHttpClient : ITwilioOpenApiHttpClient
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _cacheKey = $"{nameof(TwilioOpenApiHttpClient)}-{Guid.NewGuid():N}";
+    private readonly string _cacheKey = CreateCacheKey();
 
-    private const string _prodBaseUrl = "https://api.twilio.com/";
+    private static readonly Uri _prodBaseAddress = new("https://api.twilio.com/");
 
     public TwilioOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -26,16 +26,22 @@ public sealed class TwilioOpenApiHttpClient : ITwilioOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_cacheKey, (config: _config, baseUrl: _config["Twilio:ClientBaseUrl"] ?? _prodBaseUrl),
-            static state => new HttpClientOptions
+        return _httpClientCache.Get(_cacheKey, _config, static config => new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl)
+                BaseAddress = config["Twilio:ClientBaseUrl"] is { } url ? new Uri(url) : _prodBaseAddress
             }, cancellationToken);
     }
 
     /// <summary>
     /// Releases resources used by the current instance.
     /// </summary>
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
+    }
+
     public void Dispose()
     {
         _httpClientCache.RemoveSync(_cacheKey);
